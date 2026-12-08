@@ -700,9 +700,9 @@ def main():
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
     names, colours, backgrounds = list(CREATURES), list(COLOURS), list(BACKGROUNDS)
-    ni = si = bi = 0
+    ni, si, bi = 0, STYLES.index("dots"), backgrounds.index("night")
     creature = CREATURES[names[ni]]()
-    ci = colours.index(creature.colour)
+    ci = colours.index("violet")
     show = True  # the status line with the current settings and keys
     sys.stdout.write("\x1b[?1049h\x1b[?25l")
     try:
