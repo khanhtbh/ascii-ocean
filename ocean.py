@@ -229,7 +229,7 @@ def roots(sq):
 
 class Jelly(Swimmer):
     """A bell that pulses and coasts, trailing tentacles and frilly oral arms."""
-    center, colour = -0.45, "pink"  # centred halfway down the tentacles
+    center, colour = -0.1, "pink"  # centred just below the bell: the tentacles may run off-screen, the bell must not
     reach = 1.4  # seen side-on, so it never swims bell-down
 
     def __init__(self):
