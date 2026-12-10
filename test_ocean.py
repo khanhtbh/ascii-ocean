@@ -18,7 +18,8 @@ for name, cls in ocean.CREATURES.items():
     for _ in range(60 * 600):  # ten more minutes: it should face many ways, and never jolt
         c.step(ocean.STEP, ocean.size(W, H, c))
         seen.add(int((c.heading % ocean.TAU) / ocean.TAU * 8))
-        assert abs(ocean.angle_diff(-ocean.math.pi / 2, c.course)) <= c.reach + 1e-9, f"{name} left its range"
+        aim = 0 if isinstance(c, ocean.Side) else -ocean.math.pi / 2  # side-on: course is a pitch
+        assert abs(ocean.angle_diff(aim, c.course)) <= c.reach + 1e-9, f"{name} left its range"
         jolt = ocean.math.hypot(c.vx - prev[0], c.vy - prev[1]) / ocean.size(W, H, c)
         assert jolt < 0.01, f"{name} jolted: speed changed {jolt:.3f} body sizes in one step"
         prev = (c.vx, c.vy)

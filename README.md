@@ -2,7 +2,18 @@
 
 Big ASCII sea creatures drifting through your terminal, with marine snow and a passing school of fish.
 
-Creatures: jellyfish, manta ray, sea turtle, humpback whale, lionfish.
+Each creature is shown from the angle you'd usually see it at in the water:
+
+| Creature | View |
+|---|---|
+| jellyfish | side-on, bell up, tentacles trailing |
+| manta ray | from below, as it glides over you: pale belly with its own spot pattern, gill slits, mouth between unrolled head fins |
+| sea turtle | from above, the way snorkelers see one: shell, rowing front flippers |
+| humpback whale | side-on as it passes: dark back, pale grooved throat, long white flipper, flukes that tilt as they beat |
+| lionfish | side-on, hovering over the reef: crown of spines, banded body, fan-shaped side fins |
+
+Side-on creatures face left or right and tilt their nose up or down a little. To change direction they
+turn around, getting shorter on screen as they face toward or away from you.
 
 Jellyfish, `glyph` style (one frame, colour stripped):
 
@@ -36,28 +47,42 @@ Jellyfish, `glyph` style (one frame, colour stripped):
                                       .  ::`t;:::'.   .    .'
 ```
 
-Manta ray, `glyph` style:
+Manta ray from below, `glyph` style:
 
 ```text
-                                           oo%$%%XXtt:
-                                      oXXX$%%%tostostt
-                           .'.:   ooX$Xsssootoossttss;
-                   .        ';;.t$XXtosotttos%X%ttstt   .
-                             s$sostsoosss$@@@@@@X%oot             .
-                       ::.` $Xsttoto$$@@@@@@XXXotott           '
-                       .:.;oXtooosoots8Xsssttsssstot
-                          t%sotooostotstttttosststt
-                          %XssosXsostsssttstssstos:
-                         ;$soss%@@@tsossooossssoto
-                         X8ssooX@@8ostooooosoosos
-                         XXtttoX@@$tstssostootoot
-             '           X%otst$@@Xstootsotstoo;.:
-                        `XXosos8@@$oosssoosot     :;:                .
-                         8XstosoX8Xttttt;;          .;:   '    ;   '
-                         %%stsssstoss;::             ':..
-                         sXtosstott::                   :;:
-   '      '    '          sttottt;                         :t.:
-                          :.;.                               ;:     :    .
+                                 `:.
+                                so;t:
+                              s$$$%$o:
+                            ;s%%%X%XXo:
+                           s$XX$%$$XX%o
+                         t%%$%X$%$%X$X%t
+                        ;$$$%X$$%%XX%%$t.
+                  .'.:.'sXosX%oXosXXX%Xst
+                     ::.%sss%ss%sXs%XssX%.
+                      ;:Xss%s%o%XssX%s%XXt::;
+                  '..'.:sXooos%osXXssoX%st  :.:.:;::.;;;;.
+                   ::':.$%sooXooX%sX$%$st
+                        s$XX$$XX$%%$$X%t
+                         %%%$%X%%%%$$%s.
+                          tX$$XX%XX$X%:
+                           t$$%%$%$$%:
+                             s%XXX$s;
+                              ;ottt;
+                               '.;'
+                                 `
+```
+
+Humpback whale side-on, `glyph` style:
+
+```text
+                                             oso;
+                           ot:;;.'.s;:t%tt;to;:;sstt;;osoootXt%%%ostt
+                           XXo:::toXssott:;;tt:;;ot.;;;.;;....%tt;...o:.
+                                    ts$%88$XX%X%%ots%%o%%%X%X%stt;ss%%%t
+                                         oos$8$$@$@X$8@@@@8@@%%%X%XXXXo
+                                               tt%s88@@@@8X%%XX%%o
+                                              :X$8@@X$s
+                                              ;;s
 ```
 
 In the terminal these are 24-bit colour and animated at 60 fps.

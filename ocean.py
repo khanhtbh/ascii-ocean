@@ -181,18 +181,22 @@ class Swimmer:
     def after(self, dt, S):
         pass
 
-    def step(self, dt, S):
-        t = self.t = self.t + dt
-        self.phase += dt * TAU * self.rate * (1 + 0.08 * math.sin(t * 0.07))  # a beat that drifts a little
-        thrust = self.stroke(S)  # the forward speed this stroke drives toward, px/s
-        # Every 12-24 s set off on a new course; the course turns at most 0.25 rad/s, and the
-        # heading follows it on a critically damped spring, so turns ease in and out.
+    def steer(self, t, dt):
+        """Turn toward the course; return the share of a stroke that moves it across the screen.
+        Every 12-24 s it sets off on a new course; the course turns at most 0.25 rad/s, and the
+        heading follows it on a critically damped spring, so turns ease in and out."""
         if t > self.next_turn:
             self.target, self.next_turn = self.new_course(), t + random.uniform(12, 24)
         self.course += clamp(angle_diff(self.course, self.target) * 0.4, -0.25, 0.25) * dt
         want = self.course + 0.3 * math.sin(t * 0.11) + 0.15 * math.sin(t * 0.27 + 1.7)
         self.spin += (0.5 * angle_diff(self.heading, want) - 1.4 * self.spin) * dt
         self.heading += self.spin * dt
+        return 1.0
+
+    def step(self, dt, S):
+        t = self.t = self.t + dt
+        self.phase += dt * TAU * self.rate * (1 + 0.08 * math.sin(t * 0.07))  # a beat that drifts a little
+        thrust = self.stroke(S) * self.steer(t, dt)  # the forward speed this stroke drives toward, px/s
         # Water: light drag along the body, so it glides; heavy drag across it, so it carves its
         # turns instead of skidding sideways.
         hc, hs = math.cos(self.heading), math.sin(self.heading)
@@ -212,6 +216,51 @@ class Swimmer:
         self.cx += self.cvx * dt
         self.cy += self.cvy * dt
         self.after(dt, S)
+
+
+class Side(Swimmer):
+    """Seen side-on, as a diver sees it: back up, facing left or right and pitching a little. It
+    turns round by yawing, foreshortening to a sliver as it faces the camera. course and target
+    are pitches here (rad, - is nose up); yaw is 0 facing right, pi facing left."""
+    reach = 0.3  # the most the course pitches nose up or down
+
+    def __init__(self):
+        super().__init__()
+        self.course = self.target = self.pitch = random.uniform(-self.reach, self.reach)
+        self.yaw = self.goal = random.choice((0.0, math.pi))
+        self.yaw_v = 0.0
+        self.heading = self.pitch if self.yaw == 0 else math.pi - self.pitch
+
+    def steer(self, t, dt):
+        if t > self.next_turn:  # a new pitch, and more often than not the other way round
+            self.target, self.next_turn = random.uniform(-self.reach, self.reach), t + random.uniform(12, 24)
+            if random.random() < 0.6:
+                self.goal = math.pi - self.goal
+        self.course += clamp((self.target - self.course) * 0.4, -0.25, 0.25) * dt
+        want = self.course + self.reach * (0.4 * math.sin(t * 0.11) + 0.2 * math.sin(t * 0.27 + 1.7))
+        self.spin += (0.5 * (want - self.pitch) - 1.4 * self.spin) * dt
+        self.pitch += self.spin * dt
+        self.yaw_v += (0.8 * (self.goal - self.yaw) - 1.8 * self.yaw_v) * dt  # critically damped
+        self.yaw += self.yaw_v * dt
+        cy, cp, sp = math.cos(self.yaw), math.cos(self.pitch), math.sin(self.pitch)
+        self.heading = math.atan2(sp, cy * cp)  # where it is going, as seen on screen
+        return math.hypot(cy * cp, sp)  # side-on it crosses the screen; mid-turn it mostly doesn't
+
+    def pose(self):
+        """(screen angle, scale along the body): negative scale mirrors it to face left."""
+        k = math.cos(self.yaw)
+        k = math.copysign(max(abs(k), 0.3), k)  # end-on it still reads as a body
+        return self.pitch * k, k
+
+    def at(self, X, Y, S, u, v):
+        a, k = self.pose()
+        u *= k
+        return X + (u * math.cos(a) - v * math.sin(a)) * S, Y + (u * math.sin(a) + v * math.cos(a)) * S
+
+    def shape(self, g, X, Y, S, reach, body, box):
+        a, k = self.pose()
+        u0, u1, bv = box
+        g.shape(X, Y, a, S, reach, lambda u, v: body(u / k, v), (min(u0 * k, u1 * k), max(u0 * k, u1 * k), bv))
 
 
 CONTRACT = 0.35  # jelly: contraction takes 35% of the beat, the rest is a long relax
@@ -335,8 +384,10 @@ class Jelly(Swimmer):
 
 
 class Manta(Swimmer):
-    """Seen from above: a broad diamond of wing that flies by undulation, the tips lifting a
-    beat after the roots, pale shoulder chevrons, curled cephalic fins and a whip of a tail."""
+    """Seen from below as it glides overhead, the way divers meet one: a broad diamond of wing
+    that flies by undulation, the tips lifting a beat after the roots, a pale belly with its own
+    pattern of dark spots, five pairs of gill slits, a wide mouth between unrolled cephalic fins,
+    dusky wing margins and a whip of a tail."""
     rate, scale, lead, center, colour = 0.3, 1.25, 2.5, -0.1, "slate"
 
     def stroke(self, S):
@@ -354,13 +405,15 @@ class Manta(Swimmer):
 
         g.line(*at(-0.24, 0), *at(-0.62, 0.04 * math.sin(ph - 1.5)), 0.4)
         light = 0.85 + 0.15 * math.cos(ph)
-        dark, chevron, edge = (0.25, "%#", True), (1.0, "*+", True), (min(1, 0.85 * light), ":;", True)
+        dark, slit, edge = (0.25, "%#", True), (0.2, "|", True), (min(1, 0.85 * light), ":;", True)
 
         def body(u, v):
             av = abs(v)
-            if av > 0.5 or not -0.33 < u < 0.28:  # outside the wing's bounding box
+            if av > 0.5 or not -0.33 < u < 0.31:  # outside the wing's bounding box
                 return None
-            if ((u - 0.21) / 0.06) ** 2 + ((av - 0.07) / 0.022) ** 2 <= 1:  # cephalic fins
+            if ((u - 0.23) / 0.075) ** 2 + ((av - 0.075) / 0.02) ** 2 <= 1:  # cephalic fins, unrolled to feed
+                return dark
+            if 0.17 < u < 0.195 and av < 0.06:  # the wide mouth between them
                 return dark
             q0 = min(1, av / 0.5)  # wing wave: the outer wing lifts later and higher, foreshortening it
             lift = (math.sin(ph - q0 * 1.6) * 0.22 + (bank if v > 0 else -bank)) * smoothstep(0.1, 1, q0)
@@ -372,15 +425,22 @@ class Manta(Swimmer):
             du = u - lift * 0.08
             if du > lead or du < trail:
                 return None
-            if 0.12 < q < 0.5 and abs(u - 0.08 + 0.32 * q) < 0.035 and u < 0.12:
-                return chevron
-            if q > 0.88:  # dark wingtips
-                return dark
+            if 0.05 < av < 0.11 and -0.03 < u < 0.13:  # five pairs of gill slits, shorter toward the tail
+                i = round((0.11 - u) / 0.03)
+                if i < 5 and abs(u - 0.11 + 0.03 * i) < 0.006 and av < 0.11 - 0.006 * i:
+                    return slit
+            if av < 0.14 and -0.2 < u < 0.04:  # belly spots, unique to each manta
+                gu, gv = u / 0.035, v / 0.035
+                cu, cv = math.floor(gu), math.floor(gv)
+                if hash3(cu, cv, 5) > 0.8 and (gu - cu - 0.5) ** 2 + (gv - cv - 0.5) ** 2 < 0.06:
+                    return dark
+            if q > 0.8 or du - trail < 0.02:  # dusky margins and trailing edge
+                return dark if q > 0.9 else (0.45, ":", True)
             if lead - du < 0.03:  # lit edge where the wing curls toward the light
                 return edge
-            return (min(1, (0.5 + 0.25 * max(0.0, -lift)) * light), ".:", True)
+            return (min(1, (0.75 + 0.2 * max(0.0, -lift)) * light), ".:", True)
 
-        g.shape(X, Y, head, S, 0.6, body, box=(-0.33, 0.28, 0.5))
+        g.shape(X, Y, head, S, 0.6, body, box=(-0.33, 0.31, 0.5))
 
 
 def sweep(phase):
@@ -450,10 +510,11 @@ class Turtle(Swimmer):
         g.shape(self.x + ox, self.y + oy, self.heading, S, 0.62, body, box=(-0.4, 0.43, 0.6))
 
 
-class Whale(Swimmer):
-    """A humpback seen from above: a long tapering body mottled with pale scars, a knobbly head,
-    very long white flippers that row slowly, and broad notched flukes that beat up and down,
-    foreshortening as they tilt, while the body sways gently behind the head."""
+class Whale(Side):
+    """A humpback passing a diver, side-on: a long body dark above and pale below, knobs along
+    the head, a throat of long grooves, a small dorsal fin on its hump, a very long white
+    flipper that rows slowly, and a tail stock that flexes up and down behind a steady head,
+    the flukes showing more of themselves as they tilt."""
     rate, scale, lead, colour = 0.16, 1.0, 3.0, "blue"
 
     def stroke(self, S):
@@ -461,123 +522,128 @@ class Whale(Swimmer):
 
     def draw(self, g, ox, oy, S):
         ph = self.phase
-        fore = 0.6 + 0.4 * math.cos(ph) ** 2  # flukes look shorter when tilted up or down
-        bend = clamp(self.spin * 0.25, -0.06, 0.06)  # the body curves into its turns
         light = 0.9 + 0.1 * math.cos(ph)
-        row = 0.62 + 0.12 * math.sin(ph + 1)  # flippers sweep slowly back and forth
-        tip_u, tip_v = 0.16 - math.sin(row) * 0.34, 0.1 + math.cos(row) * 0.34
-        fb = (min(0.16, tip_u) - 0.05, max(0.16, tip_u) + 0.05, 0.05, max(0.1, tip_v) + 0.05)
+        bend = clamp(self.spin * 0.25, -0.04, 0.04)  # the body curves as it pitches
+        tilt = abs(math.cos(ph - 2))  # flukes edge-on at the ends of the beat, tilted mid-stroke
+        row = 0.95 + 0.25 * math.sin(ph + 1)  # the flipper sweeps back and forth, hanging down and back
+        tip_u, tip_v = 0.2 - math.sin(row) * 0.34, 0.06 + math.cos(row) * 0.34
+        fb = (min(0.2, tip_u) - 0.05, max(0.2, tip_u) + 0.05, 0.01, max(0.06, tip_v) + 0.05)
         fin, fin_tip = (min(1, 0.95 * light), ":.", True), (0.5, ":", True)
-        fluke, fluke_edge = (0.5 * light, ".:", True), (0.8 * light, ":;", True)
-        scar, knob, blow, rim = (0.9, ".'", True), (0.85, "o", True), (0.06, "@", True), (0.75 * light, ":;", True)
+        fluke, fluke_edge = (0.45 * light, ".:", True), (0.8 * light, ":;", True)
+        scar, knob, eye, rim = (0.9, ".'", True), (0.85, "o", True), (0.06, "@", True), (0.75 * light, ":;", True)
+        groove, line = (0.35, "-", True), (0.1, "-", True)
 
         def body(u, v):
-            k = 0.5 - u  # distance from the snout; the sway grows toward the tail
-            vb = v - (0.035 * math.sin(ph - k * 2.5) + bend) * (k / 0.95) ** 2
-            av = abs(vb)
+            k = max(0.0, 0.2 - u) / 0.62  # 0 ahead of mid-body, 1 at the root of the flukes
+            vb = v - (0.05 * math.sin(ph - k * 2) + bend) * k * k
+            if fb[0] < u < fb[1] and fb[2] < vb < fb[3]:  # flipper, knobbly along its leading edge
+                d, t = to_segment(u, vb, 0.2, 0.06, tip_u, tip_v)
+                if d < 0.036 * (1 - t) ** 0.5 + 0.008 + 0.006 * max(0.0, math.sin(t * 30)):
+                    return fin_tip if t > 0.9 else fin
             if -0.42 < u < 0.5:
                 if u > 0.08:
                     w = 0.12 * math.sqrt(max(0.0, 1 - ((u - 0.08) / 0.42) ** 2))
                 else:
                     w = 0.02 + 0.1 * (1 - ((0.08 - u) / 0.5) ** 1.6)
-                if av < w:
-                    if 0.27 < u < 0.31 and 0.008 < av < 0.022:  # twin blowholes
-                        return blow
-                    if u > 0.33:  # tubercles: rows of knobs over the head
+                top, bottom = -0.85 * w - 0.035 * max(0.0, min((u + 0.16) / 0.07, (-0.06 - u) / 0.03)), 1.05 * w
+                if top < vb < bottom:
+                    e = (vb - top) / (bottom - top)  # 0 along the back, 1 along the belly
+                    if (u - 0.29) ** 2 + ((vb + 0.005) / 0.8) ** 2 < 0.012 ** 2:
+                        return eye
+                    if u > 0.3 and abs(vb - 0.03 * (0.5 - u) / 0.2) < 0.006:  # the long arc of the mouth
+                        return line
+                    if u > 0.3 and e < 0.3:  # tubercles: knobs along the top of the head
                         gu, gv = math.floor(u * 60 + 0.5), math.floor(vb * 60 + 0.5)
                         if (u * 60 - gu) ** 2 + (vb * 60 - gv) ** 2 < 0.08 and hash3(gu, gv, 2) > 0.5:
                             return knob
+                    if e > 0.6 and -0.02 < u < 0.47:  # throat grooves running back from the chin
+                        return groove if frac(vb * 70) < 0.3 else (0.9 * light, ".:", True)
+                    if e < 0.1:  # light from above catching the back
+                        return rim
                     gu, gv = u / 0.05, vb / 0.05  # pale scars on a jittered grid
                     cu, cv = math.floor(gu), math.floor(gv)
-                    if hash3(cu, cv, 3) > 0.7 and (gu - cu - 0.5) ** 2 + (gv - cv - 0.5) ** 2 < 0.05:
+                    if e < 0.55 and hash3(cu, cv, 3) > 0.75 and (gu - cu - 0.5) ** 2 + (gv - cv - 0.5) ** 2 < 0.05:
                         return scar
-                    e = av / w
-                    if e > 0.86:  # light catching the flanks
-                        return rim
-                    return (min(1, (0.3 + 0.25 * e * e) * light), " .", True)
-            if fb[0] < u < fb[1] and fb[2] < av < fb[3]:  # flippers, knobbly along their length
-                d, t = to_segment(u, av, 0.16, 0.1, tip_u, tip_v)
-                if d < 0.038 * (1 - t) ** 0.5 + 0.008 + 0.006 * max(0.0, math.sin(t * 30)):
-                    return fin_tip if t > 0.9 else fin
-            du, q = (-0.42 - u) / fore, av / 0.21
-            if du >= -0.005 and q <= 1:  # flukes: swept back, notched in the middle
-                lead = 0.1 * q ** 1.4
-                chord = 0.075 * math.sqrt(1 - q * q) + 0.012 - (0.03 * (1 - q / 0.12) if q < 0.12 else 0)
-                if lead <= du <= lead + chord:
-                    return fluke_edge if du > lead + chord * 0.75 else fluke
+                    return (min(1, (0.3 + 0.55 * smoothstep(0.4, 0.75, e)) * light), " .", True)
+            du = -0.42 - u
+            if 0 <= du < 0.14 and abs(vb) < 0.008 + 0.06 * tilt * du / 0.14:  # flukes, foreshortened
+                return fluke_edge if du > 0.11 else fluke
             return None
 
-        g.shape(self.x + ox, self.y + oy, self.heading, S, 0.65, body, box=(-0.56, 0.5, 0.45))
+        self.shape(g, self.x + ox, self.y + oy, S, 0.65, body, (-0.58, 0.5, 0.45))
 
 
-class Lionfish(Swimmer):
-    """Hovering, seen from above: a banded body, two huge feathery pectoral fans that breathe
-    open and shut with rays rippling, a crown of long spines swaying along the back, head
-    tentacles, and a rounded striped tail."""
+class Lionfish(Side):
+    """Hovering side-on over the reef, as divers find one: a deep body in bold vertical bands, a
+    crown of long venomous spines, two huge feathery pectoral fans that breathe open and shut
+    with their rays rippling, tentacles over the eye, and a rounded striped tail that sculls."""
     rate, scale, lead, colour = 0.35, 1.1, 2.0, "coral"
+    reach = 0.15  # it hangs nearly level
 
     def stroke(self, S):
         return S * (0.03 + 0.03 * (0.5 + 0.5 * math.sin(self.phase)))
 
     def draw(self, g, ox, oy, S):
         ph, t = self.phase, self.t
-        hc, hs = math.cos(self.heading), math.sin(self.heading)
         X, Y = self.x + ox, self.y + oy
-
-        bend = clamp(self.spin * 0.6, -0.15, 0.15)  # the body curves into its turns
-
-        def sway(u):
-            k = max(0.0, 0.3 - u)
-            return (0.1 * math.sin(ph - k * 4) + bend) * k * k
-
-        def at(u, v):
-            v += sway(u)
-            return X + (u * hc - v * hs) * S, Y + (u * hs + v * hc) * S
-
-        a0, a1, n = 0.35, 0.35 + 2.3 * (0.85 + 0.15 * math.sin(ph)), 10  # fan opens and closes
+        fore = 0.75 + 0.25 * math.cos(ph)  # the tail turns edge-on as it sculls
+        a0, a1, n = -0.5, -0.5 + 2.1 * (0.8 + 0.2 * math.sin(ph)), 10  # fans open and close
         band_l, band_d, eye = (0.9, ":.", True), (0.3, "%#", True), (0.04, "@", True)
         ray_l, ray_d = (0.85, ":", True), (0.35, ";", True)
         mem_l, mem_d = (0.28, ".", False), (0.16, "'", False)
 
+        def fan(u, v):
+            dx, dy = u - 0.06, v - 0.03  # rooted behind the gill, spreading back and down
+            r2 = dx * dx + dy * dy
+            if r2 > 0.1296:
+                return None, 0
+            r = math.sqrt(r2)
+            x = (math.atan2(dy, -dx) - a0) / (a1 - a0)
+            if not 0 <= x <= 1:
+                return None, 0
+            L = 0.36 * (0.65 + 0.35 * math.sin(math.pi * x))
+            x = x * (n - 1) + 0.25 * math.sin(t * 1.1 + r * 9)  # rays ripple like feathers
+            off = abs(x - math.floor(x + 0.5))
+            if off < 0.13 and r < L:
+                return (ray_l if frac(r / L * 5) < 0.55 else ray_d), 1
+            if r < L * (1 - 0.45 * off):  # membrane scalloped in between
+                return (mem_l if frac(r / L * 5) < 0.55 else mem_d), 0
+            return None, 0
+
         def body(u, v):
-            vs = v - sway(u)
-            av = abs(vs)
-            if -0.22 < u < 0.3:
-                w = 0.075 * math.sqrt(max(0.0, 1 - ((u - 0.04) / 0.26) ** 2))
-                if av < w:
-                    if 0.17 < u < 0.22 and 0.035 < av < 0.06:
+            f, is_ray = fan(u, v)
+            if is_ray:  # the near fan's rays lie over the body
+                return f
+            if -0.2 < u < 0.27:
+                d = 0.1 * math.sqrt(max(0.0, 1 - ((u - 0.03) / 0.24) ** 2))
+                if -1.1 * d < v < 0.9 * d:
+                    if (u - 0.17) ** 2 + (v + 0.025) ** 2 < 0.018 ** 2:
                         return eye
-                    return band_d if frac((u + 0.6 * av) * 14) < 0.45 else band_l
-            du = -0.2 - u
-            if 0 < du < 0.19:  # tail: a rounded fan of banded rays
-                r = math.hypot(du, vs)
-                if r < 0.19 and av < 0.03 + 0.9 * du:
-                    if frac(math.atan2(vs, du) * 7) < 0.25:
+                    return band_d if frac((u - 0.3 * v) * 16) < 0.45 else band_l
+            if -0.2 < u < -0.08:  # soft dorsal and anal fins, ahead of the tail
+                h = 0.05 * (1 - abs(u + 0.14) / 0.06)
+                if -0.07 - h < v < 0.06 + h:
+                    return ray_l if frac(u * 60) < 0.3 else mem_l
+            du = (-0.2 - u) / fore
+            if 0 < du < 0.16:  # tail: a rounded fan of banded rays
+                r = math.hypot(du, v)
+                if r < 0.16 and abs(v) < 0.025 + 0.9 * du:
+                    if frac(math.atan2(v, du) * 7) < 0.25:
                         return ray_l if frac(r * 22) < 0.5 else ray_d
                     return mem_l
-            dx, dy = u - 0.1, av - 0.06  # pectoral fans
-            r2 = dx * dx + dy * dy
-            if r2 < 0.16 and dy > -0.02:
-                r = math.sqrt(r2)
-                x = (math.atan2(dy, dx) - a0) / (a1 - a0)
-                if 0 <= x <= 1:
-                    L = 0.4 * (0.65 + 0.35 * math.sin(math.pi * x))
-                    x = x * (n - 1) + 0.25 * math.sin(t * 1.1 + r * 9)  # rays ripple like feathers
-                    off = abs(x - math.floor(x + 0.5))
-                    if off < 0.13 and r < L:
-                        return ray_l if frac(r / L * 5) < 0.55 else ray_d
-                    if r < L * (1 - 0.45 * off):  # membrane scalloped in between
-                        return mem_l if frac(r / L * 5) < 0.55 else mem_d
-            return None
+            return f
 
-        g.shape(X, Y, self.heading, S, 0.6, body, box=(-0.42, 0.5, 0.5))
-        for i in range(13):  # the spines: long, alternating, each swaying on its own
+        self.shape(g, X, Y, S, 0.55, body, (-0.38, 0.3, 0.42))
+        for i in range(13):  # the spines: long, raked back, each swaying on its own
             f = i / 12
-            u, s = 0.2 - 0.32 * f, 1 if i % 2 else -1
-            L = 0.08 + 0.1 * math.sin(math.pi * (0.15 + 0.85 * f))
-            g.line(*at(u, 0.012 * s), *at(u - 0.06, s * L + 0.02 * math.sin(t * 1.4 + i * 0.9)), 0.75)
-        for s in (-1, 1):  # head tentacles
-            g.line(*at(0.25, 0.04 * s), *at(0.31, (0.09 + 0.01 * math.sin(t * 2 + s)) * s), 0.6)
+            u = 0.14 - 0.24 * f
+            top = -0.11 * math.sqrt(max(0.0, 1 - ((u - 0.03) / 0.24) ** 2))
+            L = 0.1 + 0.12 * math.sin(math.pi * (0.15 + 0.85 * f))
+            sway = 0.02 * math.sin(t * 1.4 + i * 0.9)
+            g.line(*self.at(X, Y, S, u, top), *self.at(X, Y, S, u - 0.06 + sway, top - L), 0.75)
+        g.line(*self.at(X, Y, S, 0.17, -0.045), *self.at(X, Y, S, 0.2, -0.11 + 0.01 * math.sin(t * 2)), 0.6)  # tentacle
+        for s in (0.0, 0.025):  # pelvic fins, trailing down and back
+            g.line(*self.at(X, Y, S, 0.08 + s, 0.07), *self.at(X, Y, S, -0.02 + s, 0.17 + 0.01 * math.sin(t + s * 40)), 0.6)
 
 
 CREATURES = {"jellyfish": Jelly, "manta": Manta, "turtle": Turtle, "whale": Whale, "lionfish": Lionfish}
